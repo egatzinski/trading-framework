@@ -1,5 +1,7 @@
 # trading-framework
 
+[![CI](https://github.com/egatzinski/trading-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/egatzinski/trading-framework/actions/workflows/ci.yml)
+
 A small, modular order-book trading pipeline in Python. It streams live Binance depth snapshots
 (or replays recorded ones), computes reference prices and book features, runs a pluggable
 strategy, simulates fills, logs orders and tracks realised PnL. A backtest command compares
