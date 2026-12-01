@@ -1,0 +1,2 @@
+# Runtime dependencies (pinned). Install the package itself with: pip install -e .
+websockets==15.0.1
