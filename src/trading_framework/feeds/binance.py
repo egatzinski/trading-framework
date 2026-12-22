@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Mapping
@@ -12,6 +13,8 @@ from typing import Any
 from trading_framework.models import OrderBook, PriceLevel
 
 log = logging.getLogger(__name__)
+
+MAX_BACKOFF_S = 30.0
 
 
 @dataclass(frozen=True)
@@ -63,15 +66,29 @@ def parse_depth_message(data: Mapping[str, Any], symbol: str) -> OrderBook:
 class BinanceFeed:
     """Stream live top-N order-book snapshots from Binance.
 
+    Binance closes every connection after 24 hours, and networks drop. When the connection is
+    lost, :meth:`stream` reconnects with exponential backoff and carries on. It raises
+    ``ConnectionError`` after ``max_retries`` consecutive attempts without a message.
+
     Example:
         >>> feed = BinanceFeed("BTCUSDT", depth=5)  # doctest: +SKIP
         >>> await feed.connect()                     # doctest: +SKIP
         >>> async for book in feed.stream(): ...     # doctest: +SKIP
     """
 
-    def __init__(self, symbol: str = "BTCUSDT", depth: int = 5, interval_ms: int = 1000) -> None:
+    def __init__(
+        self,
+        symbol: str = "BTCUSDT",
+        depth: int = 5,
+        interval_ms: int = 1000,
+        max_retries: int = 8,
+        backoff_s: float = 1.0,
+    ) -> None:
         self.config = BinanceFeedConfig(symbol=symbol.upper(), depth=depth, interval_ms=interval_ms)
+        self.max_retries = max_retries
+        self.backoff_s = backoff_s
         self.skipped = 0
+        self.reconnects = 0
         self._ws: Any = None
 
     async def connect(self) -> None:
@@ -93,16 +110,48 @@ class BinanceFeed:
 
     async def stream(self) -> AsyncIterator[OrderBook]:
         """Yield snapshots as they arrive; malformed or empty messages are skipped."""
+        from websockets.exceptions import ConnectionClosed
+
         if self._ws is None:
             raise RuntimeError("not connected; call connect() first")
-        async for message in self._ws:
+        failures = 0
+        while True:
             try:
-                book = parse_depth_message(json.loads(message), self.config.symbol)
-            except (ValueError, KeyError, TypeError) as exc:
-                self.skipped += 1
-                log.warning("skipping malformed message: %s", exc)
+                async for message in self._ws:
+                    failures = 0
+                    book = self._parse(message)
+                    if book is not None:
+                        yield book
+            except ConnectionClosed as exc:
+                log.warning("connection lost: %s", exc)
+            # The loop also ends without an exception when the server closes normally.
+            failures = await self._reconnect(failures)
+
+    def _parse(self, message: str | bytes) -> OrderBook | None:
+        try:
+            book = parse_depth_message(json.loads(message), self.config.symbol)
+        except (ValueError, KeyError, TypeError) as exc:
+            self.skipped += 1
+            log.warning("skipping malformed message: %s", exc)
+            return None
+        if not book.is_valid():
+            self.skipped += 1
+            return None
+        return book
+
+    async def _reconnect(self, failures: int) -> int:
+        """Open a new connection and return the updated count of consecutive failures."""
+        from websockets.exceptions import WebSocketException
+
+        await self.disconnect()
+        while failures < self.max_retries:
+            await asyncio.sleep(min(self.backoff_s * 2**failures, MAX_BACKOFF_S))
+            failures += 1
+            try:
+                await self.connect()
+            except (OSError, WebSocketException) as exc:
+                log.warning("reconnect attempt %d failed: %s", failures, exc)
                 continue
-            if not book.is_valid():
-                self.skipped += 1
-                continue
-            yield book
+            self.reconnects += 1
+            return failures
+        raise ConnectionError(f"lost the Binance feed after {self.max_retries} reconnect attempts")

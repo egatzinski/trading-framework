@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
+from websockets.asyncio.server import serve
 
 from conftest import EXAMPLE_FILE, make_book
 from trading_framework.cli import main
@@ -104,3 +106,70 @@ def test_cli_end_to_end(tmp_path, capsys):
 def test_cli_reports_missing_file(tmp_path, capsys):
     assert main(["replay", str(tmp_path / "nope.jsonl"), "--orders", str(tmp_path / "o")]) == 2
     assert "not found" in capsys.readouterr().err
+
+
+DEPTH_MSG = json.dumps({"bids": [["100", "1"]], "asks": [["101", "1"]]})
+
+
+async def _with_server(handler, scenario):
+    """Run ``scenario(feed)`` against a real local websocket server."""
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        feed = BinanceFeed(max_retries=2, backoff_s=0.001)
+        feed.config = replace(feed.config, base_url=f"ws://127.0.0.1:{port}")
+        await feed.connect()
+        try:
+            return await scenario(feed)
+        finally:
+            await feed.disconnect()
+
+
+@pytest.mark.parametrize("close_code", [1000, 1011])
+def test_binance_feed_reconnects_after_server_closes(close_code):
+    async def one_message_then_close(ws):
+        await ws.send(DEPTH_MSG)
+        await ws.close(close_code)
+
+    async def take_three(feed):
+        stream = feed.stream()
+        books = [await anext(stream) for _ in range(3)]
+        await stream.aclose()
+        return books, feed.reconnects
+
+    books, reconnects = asyncio.run(_with_server(one_message_then_close, take_three))
+    assert len(books) == 3 and all(b.is_valid() for b in books)
+    assert reconnects == 2
+
+
+def test_binance_feed_gives_up_after_max_retries():
+    async def close_at_once(ws):
+        await ws.close()
+
+    async def drain(feed):
+        return [b async for b in feed.stream()]
+
+    with pytest.raises(ConnectionError, match="2 reconnect attempts"):
+        asyncio.run(_with_server(close_at_once, drain))
+
+
+@pytest.mark.parametrize(
+    ("error", "exit_code"), [(KeyboardInterrupt, 0), (ConnectionError("feed lost"), 2)]
+)
+def test_live_prints_summary_when_interrupted(tmp_path, monkeypatch, capsys, error, exit_code):
+    async def interrupted_stream(self):
+        for book in generate_books(SyntheticConfig(n=50)):
+            yield book
+        raise error
+
+    async def no_connection(self):
+        pass
+
+    monkeypatch.setattr(BinanceFeed, "connect", no_connection)
+    monkeypatch.setattr(BinanceFeed, "stream", interrupted_stream)
+    record = tmp_path / "rec.jsonl"
+    args = ["live", "--orders", str(tmp_path / "o.txt"), "--record", str(record)]
+    assert main(args) == exit_code
+    out = capsys.readouterr().out
+    assert "updates         50" in out
+    assert "feed recorded" in out
+    assert len(record.read_text(encoding="utf-8").splitlines()) == 50

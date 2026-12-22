@@ -88,15 +88,19 @@ async def run(
     order_log: OrderLog | None = None,
     recorder: BookRecorder | None = None,
     on_tick: Callable[[TickEvent], None] | None = None,
+    result: RunResult | None = None,
 ) -> RunResult:
     """Drive ``strategy`` over ``source`` and return the resulting orders, trades and equity.
 
     Invalid (empty or crossed) snapshots are recorded if a recorder is given but are not
     traded on. The source is always disconnected, including on cancellation (Ctrl+C).
+
+    Pass an empty ``result`` to keep access to what happened if the run is cancelled or the
+    source fails: it is filled in place and its totals are final once this function exits.
     """
     config = config or EngineConfig()
     portfolio = Portfolio(fee_bps=config.fee_bps)
-    result = RunResult(strategy=strategy.describe())
+    result = result if result is not None else RunResult(strategy=strategy.describe())
 
     await source.connect()
     try:
@@ -147,9 +151,8 @@ async def run(
                     )
                 )
     finally:
+        result.trades = list(portfolio.trades)
+        result.realised_pnl = portfolio.realised_pnl
+        result.open_position = portfolio.position
         await source.disconnect()
-
-    result.trades = list(portfolio.trades)
-    result.realised_pnl = portfolio.realised_pnl
-    result.open_position = portfolio.position
     return result
