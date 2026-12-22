@@ -150,6 +150,8 @@ anything more.
   that the two agree.
 - **Bad data is skipped, not fatal.** Malformed or crossed snapshots are counted and skipped,
   so one bad message does not kill a live session.
+- **Live sessions survive disconnects.** The feed reconnects with exponential backoff, and Ctrl+C
+  or a lost connection still prints the session summary.
 - **Drawdown on mark-to-market equity**, not just closed trades, so losses on a position that
   is still open show up.
 
@@ -157,8 +159,8 @@ anything more.
 
 Long-only, a single position and a fixed order size. Fills are instantaneous at the touch with
 no queue, latency or market-impact model. RSI uses simple rather than Wilder smoothing.
-Replay does not pace snapshots to wall-clock time. The live feed does not reconnect
-automatically.
+Replay does not pace snapshots to wall-clock time. The live feed reconnects after a dropped
+connection, but the snapshots missed in between are gone and indicators carry on across the gap.
 
 ## Data
 
