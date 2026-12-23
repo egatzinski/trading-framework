@@ -4,6 +4,7 @@ import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from http import HTTPStatus
 
 import pytest
 from websockets.asyncio.server import serve
@@ -150,6 +151,38 @@ def test_binance_feed_gives_up_after_max_retries():
 
     with pytest.raises(ConnectionError, match="2 reconnect attempts"):
         asyncio.run(_with_server(close_at_once, drain))
+
+
+def test_binance_feed_stops_after_disconnect():
+    async def keep_sending(ws):
+        while True:
+            await ws.send(DEPTH_MSG)
+            await asyncio.sleep(0.001)
+
+    async def disconnect_after_first(feed):
+        async for _ in feed.stream():
+            await feed.disconnect()
+        return feed.reconnects
+
+    async def scenario(feed):
+        return await asyncio.wait_for(disconnect_after_first(feed), timeout=5)
+
+    assert asyncio.run(_with_server(keep_sending, scenario)) == 0
+
+
+def test_refused_connection_is_a_connection_error():
+    def refuse(connection, request):
+        return connection.respond(HTTPStatus.UNAVAILABLE_FOR_LEGAL_REASONS, "blocked")
+
+    async def scenario():
+        async with serve(lambda ws: None, "127.0.0.1", 0, process_request=refuse) as server:
+            port = server.sockets[0].getsockname()[1]
+            feed = BinanceFeed()
+            feed.config = replace(feed.config, base_url=f"ws://127.0.0.1:{port}")
+            await feed.connect()
+
+    with pytest.raises(ConnectionError, match="451"):
+        asyncio.run(scenario())
 
 
 @pytest.mark.parametrize(
