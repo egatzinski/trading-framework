@@ -113,17 +113,19 @@ def _print_summary(result: RunResult, orders_path: Path) -> None:
 async def _run_pipeline(
     source: MarketDataSource,
     args: argparse.Namespace,
+    strategy: Strategy,
+    result: RunResult,
     recorder: BookRecorder | None = None,
-) -> RunResult:
-    strategy = _strategy_from_args(args.strategy, args)
+) -> None:
     print(f"strategy: {strategy.describe()}   fill={args.fill}  qty={args.qty:g}")
-    return await run(
+    await run(
         source,
         strategy,
         _config_from_args(args),
         order_log=OrderLog(args.orders),
         recorder=recorder,
         on_tick=_printer(args.print_every),
+        result=result,
     )
 
 
@@ -132,25 +134,25 @@ def cmd_live(args: argparse.Namespace) -> int:
     recorder = BookRecorder(args.record) if args.record else None
     source = BinanceFeed(args.symbol, depth=args.depth)
     print(f"connecting to {source.config.url}  (Ctrl+C to stop)")
-    holder: dict[str, RunResult] = {}
-
-    async def main() -> None:
-        holder["r"] = await _run_pipeline(source, args, recorder)
-
+    strategy = _strategy_from_args(args.strategy, args)
+    result = RunResult(strategy=strategy.describe())
     try:
-        asyncio.run(main())
+        asyncio.run(_run_pipeline(source, args, strategy, result, recorder))
     except KeyboardInterrupt:
         print("\nstopped by user")
-    if "r" in holder:
-        _print_summary(holder["r"], args.orders)
-    if recorder:
-        print(f"feed recorded   {recorder.path}")
+    finally:  # also after a lost connection: the session so far is still worth reporting
+        if result.n_updates:
+            _print_summary(result, args.orders)
+        if recorder:
+            print(f"feed recorded   {recorder.path}")
     return 0
 
 
 def cmd_replay(args: argparse.Namespace) -> int:
     """Run the pipeline over a recorded file."""
-    result = asyncio.run(_run_pipeline(FileReplay(args.file), args))
+    strategy = _strategy_from_args(args.strategy, args)
+    result = RunResult(strategy=strategy.describe())
+    asyncio.run(_run_pipeline(FileReplay(args.file), args, strategy, result))
     _print_summary(result, args.orders)
     return 0
 
@@ -235,7 +237,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     try:
         return args.func(args)
-    except (FileNotFoundError, ValueError) as exc:
+    except (OSError, ValueError) as exc:  # missing file, lost connection, bad parameter
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
