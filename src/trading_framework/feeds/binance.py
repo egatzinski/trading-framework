@@ -92,13 +92,17 @@ class BinanceFeed:
         self._ws: Any = None
 
     async def connect(self) -> None:
-        """Open the websocket connection."""
+        """Open the websocket connection. Raises ``OSError`` if that is not possible."""
         # Imported lazily so replay/backtests do not need the websocket stack.
         from websockets.asyncio.client import connect
+        from websockets.exceptions import WebSocketException
 
-        self._ws = await connect(
-            self.config.url, ping_interval=20, ping_timeout=20, close_timeout=5, max_queue=256
-        )
+        try:
+            self._ws = await connect(
+                self.config.url, ping_interval=20, ping_timeout=20, close_timeout=5, max_queue=256
+            )
+        except WebSocketException as exc:  # e.g. HTTP 451 where Binance is not available
+            raise ConnectionError(f"Binance refused the connection: {exc}") from exc
 
     async def disconnect(self) -> None:
         """Close the websocket if open."""
@@ -124,6 +128,8 @@ class BinanceFeed:
                         yield book
             except ConnectionClosed as exc:
                 log.warning("connection lost: %s", exc)
+            if self._ws is None:  # disconnect() was called: stop instead of reconnecting
+                return
             # The loop also ends without an exception when the server closes normally.
             failures = await self._reconnect(failures)
 
@@ -141,15 +147,13 @@ class BinanceFeed:
 
     async def _reconnect(self, failures: int) -> int:
         """Open a new connection and return the updated count of consecutive failures."""
-        from websockets.exceptions import WebSocketException
-
         await self.disconnect()
         while failures < self.max_retries:
             await asyncio.sleep(min(self.backoff_s * 2**failures, MAX_BACKOFF_S))
             failures += 1
             try:
                 await self.connect()
-            except (OSError, WebSocketException) as exc:
+            except OSError as exc:
                 log.warning("reconnect attempt %d failed: %s", failures, exc)
                 continue
             self.reconnects += 1
