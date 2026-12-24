@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trading-framework"
-version = "1.0.0"
+version = "1.0.1"
 description = "Modular order-book trading pipeline: live Binance depth feed, replay, pricing, strategies, PnL and backtests."
 readme = "README.md"
 license = "MIT"
