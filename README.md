@@ -131,7 +131,7 @@ How to read this:
   wins *by construction*. Book sizes are generated independently of price, so the imbalance
   strategy has *no* edge by construction: here it loses a little.
 - **Seed 7 flatters RSI.** Over seeds 0–199, RSI's final equity before fees has a median of +0.46
-  (range -0.05 to +1.03, positive on 198 seeds), and only 6 seeds do as well as seed 7. With the
+  (range -0.05 to +1.03, positive on 198 seeds), and only 5 other seeds match seed 7. With the
   10 bp fee it loses on all 200 (median -1.50). Imbalance has a median of +0.01 before fees and
   also loses on all 200 after them.
 - **Costs dominate.** On seed 7, RSI's gross edge is about 0.028 USDT per 0.001 BTC round trip, roughly
