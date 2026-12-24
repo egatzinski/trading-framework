@@ -129,8 +129,18 @@ async def _run_pipeline(
     )
 
 
+def _has_content(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 0
+
+
 def cmd_live(args: argparse.Namespace) -> int:
     """Paper-trade on the live Binance feed until Ctrl+C or ``--max-updates``."""
+    if args.record and args.record.resolve() == args.orders.resolve():
+        raise ValueError("--record and --orders must be different files")
+    if args.record and not args.overwrite and _has_content(args.record):
+        raise FileExistsError(
+            f"{args.record} already holds a recording; use another name or pass --overwrite"
+        )
     recorder = BookRecorder(args.record) if args.record else None
     source = BinanceFeed(args.symbol, depth=args.depth)
     print(f"connecting to {source.config.url}  (Ctrl+C to stop)")
@@ -143,8 +153,8 @@ def cmd_live(args: argparse.Namespace) -> int:
     finally:  # also after a lost connection: the session so far is still worth reporting
         if result.n_updates:
             _print_summary(result, args.orders)
-        if recorder:
-            print(f"feed recorded   {recorder.path}")
+            if recorder:
+                print(f"feed recorded   {recorder.path}")
     return 0
 
 
@@ -197,6 +207,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--depth", type=int, choices=[5, 10, 20], default=5)
     p.add_argument("--record", type=Path, help="also record snapshots to this .jsonl file")
+    p.add_argument("--overwrite", action="store_true", help="replace an existing recording")
     p.add_argument("--orders", type=Path, default=DEFAULT_ORDERS)
     p.add_argument("--print-every", type=int, default=10)
     _add_strategy_args(p)
