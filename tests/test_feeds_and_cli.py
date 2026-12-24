@@ -206,3 +206,51 @@ def test_live_prints_summary_when_interrupted(tmp_path, monkeypatch, capsys, err
     assert "updates         50" in out
     assert "feed recorded" in out
     assert len(record.read_text(encoding="utf-8").splitlines()) == 50
+
+
+@pytest.mark.parametrize(
+    ("extra", "existing", "exit_code", "kept"),
+    [([], "old\n", 2, True), (["--overwrite"], "old\n", 0, False), ([], "", 0, False)],
+)
+def test_live_only_replaces_a_recording_when_told_to(
+    tmp_path, monkeypatch, capsys, extra, existing, exit_code, kept
+):
+    async def no_connection(self):
+        pass
+
+    async def short_stream(self):
+        for book in generate_books(SyntheticConfig(n=3)):
+            yield book
+
+    monkeypatch.setattr(BinanceFeed, "connect", no_connection)
+    monkeypatch.setattr(BinanceFeed, "stream", short_stream)
+    record = tmp_path / "rec.jsonl"
+    record.write_text(existing, encoding="utf-8")
+    args = ["live", "--orders", str(tmp_path / "o.txt"), "--record", str(record), *extra]
+    assert main(args) == exit_code
+    lines = record.read_text(encoding="utf-8").splitlines()
+    if kept:
+        assert lines == ["old"]
+        assert "--overwrite" in capsys.readouterr().err
+    else:
+        assert len(lines) == 3
+
+
+@pytest.mark.parametrize("extra", [[], ["--qty", "0"], ["--rsi-period", "0"]])
+def test_failed_live_session_keeps_the_old_recording(tmp_path, monkeypatch, capsys, extra):
+    async def refused(self):
+        raise ConnectionError("refused")
+
+    monkeypatch.setattr(BinanceFeed, "connect", refused)
+    record = tmp_path / "rec.jsonl"
+    record.write_text("old\n", encoding="utf-8")
+    args = ["live", "--orders", str(tmp_path / "o.txt"), "--record", str(record), "--overwrite"]
+    assert main([*args, *extra]) == 2
+    assert record.read_text(encoding="utf-8") == "old\n"
+    assert "feed recorded" not in capsys.readouterr().out
+
+
+def test_live_needs_separate_record_and_order_files(tmp_path, capsys):
+    same = str(tmp_path / "x")
+    assert main(["live", "--orders", same, "--record", same]) == 2
+    assert "different files" in capsys.readouterr().err
