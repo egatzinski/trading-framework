@@ -20,21 +20,27 @@ class BookRecorder:
 
     The output is exactly what :class:`trading_framework.feeds.FileReplay` reads, so a live
     session can be recorded and replayed later through the same pipeline.
+
+    With ``overwrite``, an existing file is replaced when the first snapshot is saved, not
+    before, so a session that never gets data does not destroy an earlier recording.
     """
 
     def __init__(self, path: str | Path, overwrite: bool = True) -> None:
         self.path = Path(path)
-        _prepare(self.path, overwrite)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._mode = "w" if overwrite else "a"
 
     def save(self, book: OrderBook) -> None:
         """Append one snapshot."""
-        with self.path.open("a", encoding="utf-8") as fh:
+        with self.path.open(self._mode, encoding="utf-8") as fh:
+            self._mode = "a"
             fh.write(json.dumps(book.to_dict(), separators=(",", ":")) + "\n")
 
     def save_many(self, books: Iterable[OrderBook]) -> int:
         """Append many snapshots; returns the number written."""
         n = 0
-        with self.path.open("a", encoding="utf-8") as fh:
+        with self.path.open(self._mode, encoding="utf-8") as fh:
+            self._mode = "a"
             for book in books:
                 fh.write(json.dumps(book.to_dict(), separators=(",", ":")) + "\n")
                 n += 1

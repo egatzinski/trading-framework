@@ -71,7 +71,7 @@ python -m trading_framework backtest data/synthetic.jsonl --fee-bps 10
 # paper-trade the live feed (public stream, no API key), recording it for later replay
 python -m trading_framework live --record data/btc_live.jsonl --max-updates 600
 
-pytest                                                  # 87 tests, no network needed
+pytest                                                  # 94 tests, no network needed
 ```
 
 Every command takes `--help`. Strategy parameters (`--rsi-period`, `--rsi-buy`, `--rsi-sell`,
@@ -161,6 +161,8 @@ anything more.
 - **Auditable PnL.** The order log uses an exact round-trip price format (`repr`), and
   `pnl outputs/orders.txt` recomputes realised PnL independently of the engine. A test asserts
   that the two agree.
+- **Recordings are safe by default.** `live --record` refuses to replace an existing recording unless
+  you pass `--overwrite`.
 - **Bad data is skipped, not fatal.** Malformed or crossed snapshots are counted and skipped,
   so one bad message does not kill a live session.
 - **Live sessions survive disconnects.** The feed reconnects with exponential backoff, and Ctrl+C
