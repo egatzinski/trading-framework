@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trading-framework"
-version = "0.2.0"
+version = "1.0.0"
 description = "Modular order-book trading pipeline: live Binance depth feed, replay, pricing, strategies, PnL and backtests."
 readme = "README.md"
 license = "MIT"
@@ -15,6 +15,7 @@ dependencies = ["websockets>=15,<16"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+plot = ["matplotlib>=3.9"]
 
 [project.scripts]
 trading-framework = "trading_framework.cli:main"
