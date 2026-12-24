@@ -13,6 +13,12 @@ replays it, and the orders and equity curve must match exactly.
 
 Orders are simulated only. Nothing is ever sent to an exchange.
 
+![Equity of the RSI and imbalance strategies on simulated data, without fees and with a 10 bp fee per fill](docs/figures/equity.png)
+
+*Backtest output on simulated order books, built to favour RSI before costs. A 10 bp fee per fill
+turns the gain into a loss. This run (seed 7) is a lucky one for RSI: over 200 seeds its median
+gain before fees is about half as large; see [Results](#results).*
+
 ## Architecture
 
 ```mermaid
@@ -65,7 +71,7 @@ python -m trading_framework backtest data/synthetic.jsonl --fee-bps 10
 # paper-trade the live feed (public stream, no API key), recording it for later replay
 python -m trading_framework live --record data/btc_live.jsonl --max-updates 600
 
-pytest                                                  # 80 tests, no network needed
+pytest                                                  # 87 tests, no network needed
 ```
 
 Every command takes `--help`. Strategy parameters (`--rsi-period`, `--rsi-buy`, `--rsi-sell`,
@@ -115,14 +121,21 @@ Same data with `--fee-bps 10` (a typical retail taker fee, charged on both legs)
 | imbalance(levels=5, span=10, entry>0.3, exit<0) | 2000 | 20 | 0.0% | -1.7765 | -0.0888 | 1.8298 | -1.8241 |
 | rsi(period=14, buy<30, sell>70, price=mid) | 2000 | 31 | 3.2% | -1.6014 | -0.0517 | 1.6413 | -1.6356 |
 
+The chart at the top plots these four runs. To redraw it, run `pip install -e ".[plot]"` and then
+`python examples/plot_backtest.py`.
+
 How to read this:
 
 - **The synthetic data is designed to check the pipeline, not to find alpha.** Its price is a
   mean-reverting (Ornstein–Uhlenbeck) deviation around a random walk, so a contrarian RSI rule
   wins *by construction*. Book sizes are generated independently of price, so the imbalance
-  strategy has *no* edge by construction, and it duly loses a little.
-- **Costs dominate.** RSI's gross edge is about 0.028 USDT per 0.001 BTC round trip, roughly
-  7 bp of a ~40k price. A 10 bp fee on each leg costs ~20 bp per round trip, so a 87% hit rate
+  strategy has *no* edge by construction: here it loses a little.
+- **Seed 7 flatters RSI.** Over seeds 0–199, RSI's final equity before fees has a median of +0.46
+  (range -0.05 to +1.03, positive on 198 seeds), and only 6 seeds do as well as seed 7. With the
+  10 bp fee it loses on all 200 (median -1.50). Imbalance has a median of +0.01 before fees and
+  also loses on all 200 after them.
+- **Costs dominate.** On seed 7, RSI's gross edge is about 0.028 USDT per 0.001 BTC round trip, roughly
+  7 bp of a ~40k price (about 5 bp on average over the 200 seeds). A 10 bp fee on each leg costs ~20 bp per round trip, so an 87% hit rate
   turns into a 3% hit rate. High-frequency signals on a single asset need maker rebates or a
   much larger edge.
 - Synthetic spreads are 1–5 cents, so touch versus mid fills barely move the result here
